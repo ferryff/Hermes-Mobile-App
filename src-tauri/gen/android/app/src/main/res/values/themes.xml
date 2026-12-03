@@ -1,6 +1,10 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.hermes_mobile_app" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- P0c diagnostic: bright magenta proves the activity/theme renders. If the
+             screen is magenta, the native shell runs and the WebView is the problem.
+             If it is still black, the activity or theme is the problem. Remove once
+             the real fix is confirmed on-device. -->
+        <item name="android:windowBackground">#FFFF00FF</item>
     </style>
 </resources>

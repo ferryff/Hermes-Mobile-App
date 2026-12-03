@@ -1,17 +1,112 @@
 package com.hermesagent.mobile
 
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import io.crates.keyring.Keyring
 
 class MainActivity : TauriActivity() {
+  private var diagView: TextView? = null
+  private var webView: WebView? = null
+  private val diagLines = StringBuilder()
+  private var overlayHeaderLogged = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // android-native-keyring-store requires this before its first secure
     // credential operation. Tauri initializes its Rust runtime in super.
     Keyring.initializeNdkContext(applicationContext)
-    super.onCreate(savedInstanceState)
-    // Edge-to-edge must run after the activity (and its decor/content views)
-    // exist, or it can leave the WebView drawing behind an undecorated window.
+    // Edge-to-edge belongs BEFORE super.onCreate(): the official Tauri template
+    // calls it first so the decor/content views are measured with the insets
+    // applied. P0b moved it after super, deviating from upstream; restore it.
     enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    installDiagnosticOverlay()
+    pollWebViewState()
+  }
+
+  // wry calls this once the RustWebView exists (before its WebViewClient and
+  // content view are attached), so this is the safe place to observe the native
+  // WebView without touching Tauri's own client/scheme wiring.
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    this.webView = webView
+    // Opaque orange: distinct from the magenta window background and the app's
+    // near-black body. If Ferry sees orange, the WebView is created and laid out
+    // but its page never rendered; if he sees magenta, the WebView was never
+    // attached; if he sees the dark connect screen, the app rendered.
+    webView.setBackgroundColor(Color.rgb(255, 140, 0))
+    diag("webview created: class=${webView.javaClass.simpleName}")
+  }
+
+  // The WebView is attached via setContentView inside a looper message AFTER
+  // onCreate returns, and that call removes every existing content child. This
+  // (re)adds the overlay whenever it is missing, so it stays on top of whatever
+  // the native layer drew.
+  private fun installDiagnosticOverlay() {
+    val tv = diagView ?: TextView(this).also {
+      it.setBackgroundColor(Color.argb(235, 0, 0, 0))
+      it.setTextColor(Color.WHITE)
+      it.textSize = 12f
+      it.setPadding(16, 28, 16, 12)
+      it.isClickable = false
+      it.isFocusable = false
+      diagView = it
+    }
+    if (tv.parent != null) return
+    val lp = FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP
+    )
+    addContentView(tv, lp)
+    if (!overlayHeaderLogged) {
+      overlayHeaderLogged = true
+      diag("native shell OK: magenta=activity, orange=webview, dark=app")
+    }
+  }
+
+  private fun diag(line: String) {
+    android.util.Log.i("HermesDiag", line)
+    // All view mutation must stay on the main thread; this is also reached from
+    // the evaluateJavascript callback, which is not.
+    Handler(Looper.getMainLooper()).post {
+      diagLines.append(line).append('\n')
+      diagView?.text = diagLines.toString()
+    }
+  }
+
+  private fun pollWebViewState() {
+    val handler = Handler(Looper.getMainLooper())
+    var tick = 0
+    val runnable = object : Runnable {
+      override fun run() {
+        tick++
+        installDiagnosticOverlay()
+        val wv = webView
+        if (wv == null) {
+          diag("t=${tick}s webview not created yet")
+          handler.postDelayed(this, 1000)
+          return
+        }
+        diag("t=${tick}s url=${wv.url} progress=${wv.progress} h=${wv.contentHeight} shown=${wv.isShown}")
+        if (wv.progress >= 100) {
+          val js = "JSON.stringify({body:(document.body?document.body.innerText:'').slice(0,120),root:(document.getElementById('root')||{children:[]}).children.length,tau:typeof window.__TAURI_INTERNALS__})"
+          // evaluateJavascript runs its callback off the main thread; hop back.
+          wv.evaluateJavascript(js) { result ->
+            Handler(Looper.getMainLooper()).post { diag("page: $result") }
+          }
+          return
+        }
+        if (tick < 20) handler.postDelayed(this, 1000)
+      }
+    }
+    handler.postDelayed(runnable, 500)
   }
 }
