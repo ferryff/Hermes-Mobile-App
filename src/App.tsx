@@ -15,6 +15,7 @@ import { GroupChat } from './components/GroupChat'
 import { onBackButtonPress } from '@tauri-apps/api/app'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { flushSync } from 'react-dom'
+import { isTauriRuntime } from './tauri-runtime'
 import { buildAttachmentPrompt, attachmentSummary } from './attachment-routing'
 import { buildBotRows, resolveCanonicalSessionId } from './live-model'
 import { GatewayRpcError } from './gateway'
@@ -141,6 +142,11 @@ export default function App() {
   }, [screenDepth])
 
   useEffect(() => {
+    // Back handling only exists inside the Tauri shell. `getCurrentWindow()` reads
+    // `window.__TAURI_INTERNALS__` synchronously and throws when the bridge is
+    // absent (plain web build), which would unmount the whole tree into a blank
+    // screen. Guard the effect so a non-Tauri context never reaches that call.
+    if (!isTauriRuntime()) return
     let disposed = false
     let unlisten: (() => void) | undefined
     let unlistenAndroidBack: { unregister: () => Promise<void> } | undefined
@@ -159,9 +165,13 @@ export default function App() {
       if (navigation.tab !== 'bots') { setTab('bots'); return true }
       return false
     }
-    void getCurrentWindow().onCloseRequested(async event => {
-      if (await handleBack()) event.preventDefault()
-    }).then(remove => { if (disposed) remove(); else unlisten = remove }).catch(() => {})
+    try {
+      void getCurrentWindow().onCloseRequested(async event => {
+        if (await handleBack()) event.preventDefault()
+      }).then(remove => { if (disposed) remove(); else unlisten = remove }).catch(() => {})
+    } catch {
+      // A malformed or partially-injected bridge must not take the app down.
+    }
     void onBackButtonPress(async () => {
       if (!(await handleBack()) && !disposed) await getCurrentWindow().close()
     }).then(listener => { if (disposed) void listener.unregister(); else unlistenAndroidBack = listener }).catch(() => {})

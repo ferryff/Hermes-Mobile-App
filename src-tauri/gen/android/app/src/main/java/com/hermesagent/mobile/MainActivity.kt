@@ -9,7 +9,9 @@ class MainActivity : TauriActivity() {
     // android-native-keyring-store requires this before its first secure
     // credential operation. Tauri initializes its Rust runtime in super.
     Keyring.initializeNdkContext(applicationContext)
-    enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // Edge-to-edge must run after the activity (and its decor/content views)
+    // exist, or it can leave the WebView drawing behind an undecorated window.
+    enableEdgeToEdge()
   }
 }
