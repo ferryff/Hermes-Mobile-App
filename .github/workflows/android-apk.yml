@@ -48,8 +48,23 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build debug APK (aarch64)
-        run: pnpm tauri android build --apk --target aarch64 --debug
+      - name: Build release APK (aarch64)
+        run: |
+          set -euo pipefail
+          # POC-only signing identity, regenerated on every run. Ferry's permanent
+          # upload keystore replaces this in a later phase.
+          KEYSTORE_PW="$(openssl rand -hex 16)"
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/hermes-poc.jks" \
+            -alias hermes-mobile \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" \
+            -dname "CN=Hermes Mobile POC, OU=POC, O=Ferry, C=SG"
+          export HERMES_MOBILE_KEYSTORE="$RUNNER_TEMP/hermes-poc.jks"
+          export HERMES_MOBILE_STORE_PASSWORD="$KEYSTORE_PW"
+          export HERMES_MOBILE_KEY_ALIAS="hermes-mobile"
+          export HERMES_MOBILE_KEY_PASSWORD="$KEYSTORE_PW"
+          pnpm tauri android build --apk --target aarch64
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.13846066
 
