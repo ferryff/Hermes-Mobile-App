@@ -25,6 +25,7 @@ import { rememberRoomId } from './group-rooms'
 import { settleAssistantResponse, type SettledAssistantResponse as SettledAssistantState } from './settled-assistant'
 import { isActiveChatTurn } from './chat-turn'
 import { errorMessage, RequestEpoch, selectRestoredEndpoint } from './connection-state'
+import { defaultHermesEndpoint, isLoopbackEndpoint } from './default-endpoint'
 import { navDirectionFor, setNavDirection } from './nav-direction'
 import { haptic } from './haptics'
 import { connectAndSubmit, createGroup, createProfile, interruptSession, loadMessages, loadSnapshot, savedHermesEndpoint, setActiveHermesEndpoint, setProfileGroups, setServerRequestHandler, type LiveMessage, type LiveProfile, type LiveSession, type LiveUsage } from './hermes'
@@ -80,7 +81,7 @@ export default function App() {
   messagesRef.current = messages
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [activeEndpoint, setActiveEndpoint] = useState(() => selectRestoredEndpoint(null, localStorage.getItem('hermes-mobile-active-endpoint'), 'http://127.0.0.1:9119'))
+  const [activeEndpoint, setActiveEndpoint] = useState(() => selectRestoredEndpoint(null, localStorage.getItem('hermes-mobile-active-endpoint'), defaultHermesEndpoint))
   const activeEndpointRef = useRef(activeEndpoint)
   const refreshEpochRef = useRef(new RequestEpoch())
   const refreshInFlightRef = useRef(false)
@@ -103,6 +104,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [settingsAutoPair, setSettingsAutoPair] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [createStep, setCreateStep] = useState(0)
   const [creating, setCreating] = useState(false)
@@ -195,6 +197,11 @@ export default function App() {
     setActiveEndpoint(normalized)
     return normalized
   }
+  const connectFromBanner = (url: string) => {
+    activateEndpoint(url.trim().replace(/\/$/, '') || activeEndpointRef.current)
+    setSettingsAutoPair(true)
+    setSettings(true)
+  }
   const refresh = useCallback(async (requestedEndpoint = activeEndpointRef.current, supersede = false): Promise<{ profiles: LiveProfile[]; sessions: LiveSession[] } | null> => {
     if ((pairingBusyRef.current || refreshInFlightRef.current) && !supersede) return null
     const endpoint = requestedEndpoint.replace(/\/$/, '')
@@ -239,7 +246,7 @@ export default function App() {
       try { nativeEndpoint = await savedHermesEndpoint() }
       catch (reason) { if (active) setError(errorMessage(reason, 'Could not restore the saved Hermes host.')) }
       if (!active) return
-      const endpoint = activateEndpoint(selectRestoredEndpoint(nativeEndpoint, localStorage.getItem('hermes-mobile-active-endpoint'), 'http://127.0.0.1:9119'))
+      const endpoint = activateEndpoint(selectRestoredEndpoint(nativeEndpoint, localStorage.getItem('hermes-mobile-active-endpoint'), defaultHermesEndpoint))
       await refresh(endpoint, true)
       if (active) timer = window.setInterval(() => void refresh(activeEndpointRef.current), 5_000)
     }
@@ -662,7 +669,7 @@ export default function App() {
   // Every screen is built as a value so the wide shell can host ANY of them in its
   // middle pane, instead of the tri-fold collapsing back to a single column.
   const wizardView = <CreateWizard step={createStep} setStep={setCreateStep} draft={botDraft} setDraft={setBotDraft} creating={creating} error={error} close={() => { setCreateOpen(false); setCreateStep(0); setError('') }} finish={() => void finishCreate()}/>
-  const settingsView = <ConnectionSettings profiles={profiles.length} botProfiles={profiles} sessions={sessions.length} connected={connectionStatus === 'connected'} endpoint={activeEndpoint !== 'http://127.0.0.1:9119' ? activeEndpoint : undefined} theme={theme} setTheme={setTheme} close={() => setSettings(false)} refresh={() => refresh()} onPairingBusy={setPairingBusyState} onPaired={async endpoint => { const normalized = activateEndpoint(endpoint); const data = await refresh(normalized, true); if (!data) throw new Error(lastConnectionErrorRef.current || 'Signed in, but authenticated Hermes REST or live WebSocket verification failed.'); localStorage.setItem('hermes-mobile-active-endpoint', normalized) }}/>
+  const settingsView = <ConnectionSettings profiles={profiles.length} botProfiles={profiles} sessions={sessions.length} connected={connectionStatus === 'connected'} endpoint={isLoopbackEndpoint(activeEndpoint) ? undefined : activeEndpoint} autoPair={settingsAutoPair} theme={theme} setTheme={setTheme} close={() => { setSettings(false); setSettingsAutoPair(false) }} refresh={() => refresh()} onPairingBusy={setPairingBusyState} onPaired={async endpoint => { const normalized = activateEndpoint(endpoint); const data = await refresh(normalized, true); if (!data) throw new Error(lastConnectionErrorRef.current || 'Signed in, but authenticated Hermes REST or live WebSocket verification failed.'); localStorage.setItem('hermes-mobile-active-endpoint', normalized) }}/>
   const profileView = selected && profileSheet ? <BotProfileSheet profile={profiles.find(profile => profile.name === selected.profile)} session={selected} onClose={() => setProfileSheet(false)} onUpdated={() => void refresh()}/> : null
   const chatView = selected ? <ChatView session={selected} wide={wide} conversationLoading={conversationLoading} messages={messages} settledAssistant={settledAssistant?.sessionId === selected.id && settledAssistant.profile === selected.profile ? settledAssistant : null} profiles={profiles} streaming={streaming} sending={sending} toolActivities={toolActivities} error={error} back={() => setSelected(null)} refresh={() => void openSession(selected)} openProfile={() => setProfileSheet(true)} onSessionModelChange={handleSessionModelChange} submit={submit} submitVoice={submitVoice} stop={stop} clarify={clarifyParams} onClarifyAnswer={answerClarify}/> : null
   const tasksView = <TasksView back={() => setTab('bots')} profiles={profiles}/>
@@ -675,7 +682,7 @@ export default function App() {
     </div>
     <div className="roster-list-scroll" ref={rosterScrollRef} onTouchStart={rosterTouchStart} onTouchMove={rosterTouchMove} onTouchEnd={rosterTouchEnd}>
       {rosterPullActive && <div className="roster-pull-cue" style={{ height: `${rosterPullRefreshing ? 46 : rosterPullDistance}px` }}><RefreshCw size={15} className={rosterPullRefreshing ? 'pull-refresh-spinner' : ''}/><span>{rosterPullRefreshing ? 'Refreshing…' : rosterPullDistance >= 56 ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
-      {error && <Notice message={error} retry={() => void refresh()}/>}
+      {error && <DisconnectedNotice message={error} endpoint={activeEndpoint} onConnect={connectFromBanner} onRetry={() => void refresh()}/>}
       {loading && !profiles.length ? <Skeleton/> : tab === 'bots' ? <section className="bot-list">{rosterEntries.map((entry, index) => entry.kind === 'group' ? <button className="bot-row group-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} onClick={() => setOpenGroupName(entry.group.name)}><span className="group-glyph"><Users size={17}/></span><span className="bot-copy"><b>{entry.group.name}</b><small>{entry.group.members.length} bots · {entry.group.members.map(name => titleize(name)).join(', ')}</small></span><span className="meta">{entry.lastActive ? ago(entry.lastActive) : ''}</span></button> : <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} disabled={!entry.session} onClick={() => entry.session && void openSession(entry.session)}><BotAvatar profile={entry.profile} fallbackName={entry.profile.name}/><span className="bot-copy"><b>{entry.profile.display_name || titleize(entry.profile.name)}</b><small>{entry.session?.preview || entry.profile.description || 'No messages yet'} </small></span><span className="meta">{ago(entry.session?.last_active)}{entry.session && <i className={entry.session.unread ? 'unread' : ''}/>}</span></button>)}</section> : <section className="bot-list">{visibleSessions.map((session, index) => <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={`${session.profile}:${session.id}`} onClick={() => void openSession(session)}><BotAvatar profile={profiles.find(profile => profile.name === session.profile)} fallbackName={session.profile} variant="session"/><span className="bot-copy"><b>{session.title || 'Untitled session'}</b><small>{titleize(session.profile)} · {session.preview}</small></span><span className="meta">{ago(session.last_active)}</span></button>)}</section>}
     </div>
     <footer className="roster-actions">{tab === 'bots' ? <><button className="secondary" onClick={() => { setGroupError(''); setNewGroupOpen(true) }}><Users size={16}/> New group</button><span className="new-bot-wrap">{newBotMenuOpen && <div className="new-bot-menu"><button onClick={() => { setNewBotMenuOpen(false); setNewChatOpen(true) }}><MessageSquare size={15}/> New Chat</button><button onClick={() => { setNewBotMenuOpen(false); setCreateOpen(true) }}><Plus size={15}/> New Bot</button></div>}<button className="primary" onClick={() => setNewBotMenuOpen(value => !value)} aria-haspopup="menu" aria-expanded={newBotMenuOpen}><Plus size={16}/> New Bot</button></span></> : <button className="primary wide" onClick={() => setTab('bots')}>Back to Bots</button>}</footer>
@@ -839,6 +846,20 @@ export default function App() {
 
 function Notice({ message, retry }: { message: string; retry: () => void }) {
   return <div className="notice"><b>Connection needs attention</b><span>{message}</span><button onClick={retry}>Try again</button></div>
+}
+
+function DisconnectedNotice({ message, endpoint, onConnect, onRetry }: { message: string; endpoint: string; onConnect: (url: string) => void; onRetry: () => void }) {
+  const [url, setUrl] = useState(endpoint)
+  const connect = () => onConnect(url.trim().replace(/\/$/, '') || endpoint)
+  return <div className="notice connect-notice">
+    <b>Connection needs attention</b>
+    <span>{message}</span>
+    <label className="pairing-field connect-field"><span>GATEWAY URL</span><input value={url} onChange={event => setUrl(event.target.value)} placeholder="https://hm.fflab.party" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}/></label>
+    <div className="connect-actions">
+      <button onClick={onRetry}>Try again</button>
+      <button className="primary" onClick={connect}>Connect</button>
+    </div>
+  </div>
 }
 function Skeleton() { return <div className="skeletons">{[1, 2, 3, 4, 5, 6].map(item => <i key={item}/>)}</div> }
 

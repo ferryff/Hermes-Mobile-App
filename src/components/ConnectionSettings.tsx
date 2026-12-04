@@ -22,6 +22,7 @@ type Props = {
   sessions: number
   connected: boolean
   endpoint?: string
+  autoPair?: boolean
   theme: Theme
   setTheme: (theme: Theme) => void
   close: () => void
@@ -169,10 +170,10 @@ function PairingSettings({ back, onPaired, onPairingBusy, initialEndpoint }: { b
   </main>
 }
 
-export function ConnectionSettings({ profiles, botProfiles, sessions, connected, endpoint, theme, setTheme, close, refresh, onPairingBusy, onPaired }: Props) {
+export function ConnectionSettings({ profiles, botProfiles, sessions, connected, endpoint, autoPair, theme, setTheme, close, refresh, onPairingBusy, onPaired }: Props) {
   const shellRef = useRef<HTMLElement>(null)
   useEdgeSwipeBack(shellRef, close, true)
-  const [page, setPage] = useState<Page>('root')
+  const [page, setPage] = useState<Page>(autoPair ? 'pairing' : 'root')
   const [showThemes, setShowThemes] = useState(false)
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle')
   const [hapticsOn, setHapticsOn] = useState(() => hapticsEnabled(typeof localStorage === 'undefined' ? null : localStorage))

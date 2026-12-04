@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 import { HermesGatewayClient, type GatewayEvent, type ServerRequest, type ServerRequestReply } from './gateway'
+import { defaultHermesEndpoint } from './default-endpoint'
 import type { RosterProfile } from './live-model'
 import type { DisplayObserve, DisplayStatus } from './display'
 
@@ -57,7 +58,7 @@ export function buildCanonicalSessionParams(profile: string): Record<string, unk
   }
 }
 
-export const localHermes = 'http://127.0.0.1:9119'
+export const localHermes = defaultHermesEndpoint
 let activeHermes = localHermes
 export function setActiveHermesEndpoint(endpoint: string) { activeHermes = endpoint.replace(/\/$/, '') }
 
