@@ -5,6 +5,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -17,6 +20,8 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private val diagLines = StringBuilder()
   private var overlayHeaderLogged = false
+  private var diagVisible = false
+  private var longPressRunnable: Runnable? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // android-native-keyring-store requires this before its first secure
@@ -28,6 +33,7 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     installDiagnosticOverlay()
+    installStatusBarLongPressDetector()
     pollWebViewState()
   }
 
@@ -56,6 +62,11 @@ class MainActivity : TauriActivity() {
   // small font, semi-transparent) so it never hides the main UI; it stays a plain
   // non-clickable/non-focusable TextView so it never intercepts a tap. The full
   // error chain stays in logcat (HermesDiag).
+  //
+  // P2: the strip is now HIDDEN by default and only appears after a long press on
+  // the status bar area or when a JS / gateway error is detected, so it never
+  // overlays the working UI. The text stays current while hidden, so showing it
+  // reveals the latest lines instantly.
   private fun installDiagnosticOverlay() {
     val tv = diagView ?: TextView(this).also {
       it.setBackgroundColor(Color.argb(140, 0, 0, 0))
@@ -66,6 +77,7 @@ class MainActivity : TauriActivity() {
       it.isClickable = false
       it.isFocusable = false
       it.isFocusableInTouchMode = false
+      it.visibility = View.GONE
       diagView = it
     }
     if (tv.parent != null) return
@@ -82,6 +94,55 @@ class MainActivity : TauriActivity() {
       overlayHeaderLogged = true
       diag("native shell OK: magenta=activity, orange=webview, dark=app")
     }
+  }
+
+  private fun showDiagnostics() {
+    diagVisible = true
+    diagView?.visibility = View.VISIBLE
+  }
+
+  private fun hideDiagnostics() {
+    diagVisible = false
+    diagView?.visibility = View.GONE
+  }
+
+  private fun toggleDiagnostics() {
+    if (diagVisible) hideDiagnostics() else showDiagnostics()
+  }
+
+  /**
+   * A long press in the top status-bar strip toggles the diagnostic overlay. The
+   * listener is attached to the content view and returns false for EVERY event, so
+   * it never consumes a touch: taps, swipes and the long press itself fall through
+   * to the WebView beneath. Only the timing of a press that starts in the strip is
+   * observed.
+   */
+  private fun installStatusBarLongPressDetector() {
+    val handler = Handler(Looper.getMainLooper())
+    val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
+    val content = findViewById<ViewGroup>(android.R.id.content)
+    content.setOnTouchListener { _, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          if (event.y < statusBarHeightPx()) {
+            val toggle = Runnable { toggleDiagnostics() }
+            longPressRunnable = toggle
+            handler.postDelayed(toggle, longPressMs)
+          }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+          longPressRunnable?.let { handler.removeCallbacks(it) }
+          longPressRunnable = null
+        }
+      }
+      false
+    }
+  }
+
+  private fun statusBarHeightPx(): Int {
+    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+    val statusBar = if (id > 0) resources.getDimensionPixelSize(id) else 0
+    return maxOf(statusBar, (40 * resources.displayMetrics.density).toInt())
   }
 
   private fun diag(line: String) {
@@ -117,18 +178,27 @@ class MainActivity : TauriActivity() {
           }
           // The JS diagnostics captured by index.html (window.onerror,
           // unhandledrejection, console.error, failed script/module loads) live
-          // in window.__hermesDiag; print them so the exact JS error is visible.
-          val diagJs = "JSON.stringify((window.__hermesDiag||[]).slice(-12).map(function(s){return String(s).slice(0,2000)}))"
+          // in window.__hermesDiag. The snippet prefixes its JSON with "ERR:" when a
+          // real failure was captured (the boot line is always present, so a bare
+          // length check would misfire) and "OK:" otherwise; the items are printed
+          // so the exact JS error is visible. An ERR: reveals the overlay.
+          val diagJs = "(function(){var d=window.__hermesDiag||[];var err=0;for(var i=0;i<d.length;i++){var s=String(d[i]);if(s.indexOf('window.onerror:')===0||s.indexOf('unhandledrejection:')===0||s.indexOf('console.error:')===0||s.indexOf('load failed:')===0){err=1;break;}}return (err?'ERR:':'OK:')+JSON.stringify(d.slice(-12).map(function(s){return String(s).slice(0,2000)}))})()"
           wv.evaluateJavascript(diagJs) { result ->
-            Handler(Looper.getMainLooper()).post { diag("jsdiag: $result") }
+            Handler(Looper.getMainLooper()).post {
+              diag("jsdiag: $result")
+              if (result.contains("ERR:")) showDiagnostics()
+            }
           }
           // The app's connection failure is a native (Rust reqwest) error shown in
           // the `.notice` banner. Print the banner text in full so the exact URL and
-          // the whole reqwest error chain are visible, instead of the truncated body
-          // snippet above.
-          val noticeJs = "JSON.stringify((function(){var s=document.querySelector('.notice span');return s?s.innerText:'';})())"
+          // the whole reqwest error chain are visible; a non-empty banner ("ERR:")
+          // reveals the overlay.
+          val noticeJs = "(function(){var s=document.querySelector('.notice span');var t=s?s.innerText:'';return ((t&&t.trim())?'ERR:':'OK:')+JSON.stringify(t)})()"
           wv.evaluateJavascript(noticeJs) { result ->
-            Handler(Looper.getMainLooper()).post { diag("gw-error: $result") }
+            Handler(Looper.getMainLooper()).post {
+              diag("gw-error: $result")
+              if (result.contains("ERR:")) showDiagnostics()
+            }
           }
           // The bundle is a deferred classic script, so it (and its errors)
           // runs after onPageFinished. Keep polling a few extra seconds to
