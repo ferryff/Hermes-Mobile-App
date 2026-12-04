@@ -9,11 +9,25 @@ fn server_origin(base_url: &str) -> String {
     base_url.trim_end_matches('/').to_string()
 }
 
+/// Render a network error with its full `source()` chain, so on-device and
+/// in-app diagnostics show the real cause ("connection refused", "dns error",
+/// "certificate verify failed") instead of only reqwest's top-level summary.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 fn session_token(client: &reqwest::blocking::Client, origin: &str) -> Result<String, String> {
     let html = client
         .get(format!("{origin}/"))
         .send()
-        .map_err(|error| format!("Could not reach Hermes: {error}"))?
+        .map_err(|error| format!("Could not reach Hermes at {origin}: {}", error_chain(&error)))?
         .error_for_status()
         .map_err(|error| format!("Hermes bootstrap failed: {error}"))?
         .text()
@@ -70,7 +84,7 @@ fn authenticated_get(app: &tauri::AppHandle, origin: &str, path: &str) -> Result
         request
             .header("X-Hermes-Session-Token", session_token(&client, origin)?)
             .send()
-            .map_err(|error| format!("Hermes request failed: {error}{}", unreachable_hint(origin)))?
+            .map_err(|error| format!("Hermes request failed: {}{}", error_chain(&error), unreachable_hint(origin)))?
             .error_for_status()
             .map_err(|error| format!("Hermes rejected the request: {error}"))?
             .text()
@@ -79,14 +93,14 @@ fn authenticated_get(app: &tauri::AppHandle, origin: &str, path: &str) -> Result
         let mut response = request
             .bearer_auth(remote_auth::load(app, origin)?.access_token)
             .send()
-            .map_err(|error| format!("Hermes request failed: {error}{}", unreachable_hint(origin)))?;
+            .map_err(|error| format!("Hermes request failed: {}{}", error_chain(&error), unreachable_hint(origin)))?;
         if response.status().as_u16() == 401 {
             let refreshed = remote_auth::refresh(app, origin)?;
             response = client
                 .get(format!("{origin}{path}"))
                 .bearer_auth(refreshed.access_token)
                 .send()
-                .map_err(|error| format!("Hermes retry failed after token refresh: {error}"))?;
+                .map_err(|error| format!("Hermes retry failed after token refresh: {}", error_chain(&error)))?;
         }
         response
             .error_for_status()
@@ -130,7 +144,8 @@ fn hermes_connection_probe(base_url: String) -> Result<String, String> {
         .send()
         .map_err(|error| {
             format!(
-                "Could not reach this Hermes gateway ({error}).{} The address is reachable only when Hermes is bound to the Tailscale/LAN interface-not just 127.0.0.1-and its port is allowed by the host firewall.",
+                "Could not reach this Hermes gateway ({}).{} The address is reachable only when Hermes is bound to the Tailscale/LAN interface-not just 127.0.0.1-and its port is allowed by the host firewall.",
+                error_chain(&error),
                 if is_tailnet(&origin) {
                     " Check Tailscale is on and Connected on THIS device first: a device off the tailnet cannot reach a 100.x address at all."
                 } else {
@@ -215,7 +230,7 @@ fn authenticated_post_with_timeout(
         .header("X-Hermes-Session-Token", token)
         .json(&body)
         .send()
-        .map_err(|error| format!("Hermes request failed: {error}"))?
+        .map_err(|error| format!("Hermes request failed: {}", error_chain(&error)))?
         .error_for_status()
         .map_err(|error| format!("Hermes rejected the request: {error}"))?
         .text()
@@ -255,7 +270,7 @@ fn authenticated_post_for_app(
         .bearer_auth(remote_auth::load(app, origin)?.access_token)
         .json(&body)
         .send()
-        .map_err(|error| format!("Hermes request failed: {error}"))?;
+        .map_err(|error| format!("Hermes request failed: {}", error_chain(&error)))?;
     if response.status().as_u16() == 401 {
         let refreshed = remote_auth::refresh(app, origin)?;
         response = client
@@ -263,7 +278,7 @@ fn authenticated_post_for_app(
             .bearer_auth(refreshed.access_token)
             .json(&body)
             .send()
-            .map_err(|error| format!("Hermes retry failed after token refresh: {error}"))?;
+            .map_err(|error| format!("Hermes retry failed after token refresh: {}", error_chain(&error)))?;
     }
     let status = response.status();
     let text = response
@@ -352,7 +367,7 @@ fn authenticated_put(origin: &str, path: &str, body: serde_json::Value) -> Resul
         .header("X-Hermes-Session-Token", token)
         .json(&body)
         .send()
-        .map_err(|error| format!("Hermes request failed: {error}"))?
+        .map_err(|error| format!("Hermes request failed: {}", error_chain(&error)))?
         .error_for_status()
         .map_err(|error| format!("Hermes rejected the request: {error}"))?
         .text()
@@ -595,5 +610,37 @@ mod reachability_tests {
     fn the_hint_names_tailscale_only_for_a_tailnet_host() {
         assert!(unreachable_hint("http://100.118.101.75:9119").contains("Tailscale"));
         assert!(!unreachable_hint("http://192.168.1.10:9119").contains("Tailscale"));
+    }
+
+    #[derive(Debug)]
+    struct ChainError(&'static str, Option<Box<dyn std::error::Error + 'static>>);
+
+    impl std::fmt::Display for ChainError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for ChainError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref()
+        }
+    }
+
+    #[test]
+    fn error_chain_joins_every_source() {
+        let leaf = ChainError("connection refused (os error 111)", None);
+        let mid = ChainError("tcp connect error", Some(Box::new(leaf)));
+        let root = ChainError("error sending request", Some(Box::new(mid)));
+        assert_eq!(
+            error_chain(&root),
+            "error sending request: tcp connect error: connection refused (os error 111)"
+        );
+    }
+
+    #[test]
+    fn error_chain_without_source_is_just_the_message() {
+        let leaf = ChainError("plain failure", None);
+        assert_eq!(error_chain(&leaf), "plain failure");
     }
 }

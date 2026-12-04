@@ -105,9 +105,17 @@ class MainActivity : TauriActivity() {
           // The JS diagnostics captured by index.html (window.onerror,
           // unhandledrejection, console.error, failed script/module loads) live
           // in window.__hermesDiag; print them so the exact JS error is visible.
-          val diagJs = "JSON.stringify((window.__hermesDiag||[]).slice(-12).map(function(s){return String(s).slice(0,220)}))"
+          val diagJs = "JSON.stringify((window.__hermesDiag||[]).slice(-12).map(function(s){return String(s).slice(0,2000)}))"
           wv.evaluateJavascript(diagJs) { result ->
             Handler(Looper.getMainLooper()).post { diag("jsdiag: $result") }
+          }
+          // The app's connection failure is a native (Rust reqwest) error shown in
+          // the `.notice` banner. Print the banner text in full so the exact URL and
+          // the whole reqwest error chain are visible, instead of the truncated body
+          // snippet above.
+          val noticeJs = "JSON.stringify((function(){var s=document.querySelector('.notice span');return s?s.innerText:'';})())"
+          wv.evaluateJavascript(noticeJs) { result ->
+            Handler(Looper.getMainLooper()).post { diag("gw-error: $result") }
           }
           // The bundle is a deferred classic script, so it (and its errors)
           // runs after onPageFinished. Keep polling a few extra seconds to

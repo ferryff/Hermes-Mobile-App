@@ -142,7 +142,7 @@ pub fn refresh(app: &AppHandle, origin: &str) -> Result<Tokens, String> {
             "provider": current.provider,
         }))
         .send()
-        .map_err(|e| format!("Could not refresh Hermes sign-in: {e}"))?;
+        .map_err(|e| format!("Could not refresh Hermes sign-in: {}", crate::error_chain(&e)))?;
     if !response.status().is_success() {
         return Err(response_error("Hermes session refresh failed", response));
     }
@@ -162,14 +162,14 @@ pub fn ws_ticket(app: &AppHandle, origin: &str) -> Result<String, String> {
         .post(format!("{origin}/api/auth/ws-ticket"))
         .bearer_auth(load(app, origin)?.access_token)
         .send()
-        .map_err(|e| format!("Could not mint Hermes WebSocket ticket: {e}"))?;
+        .map_err(|e| format!("Could not mint Hermes WebSocket ticket: {}", crate::error_chain(&e)))?;
     if response.status().as_u16() == 401 {
         let refreshed = refresh(app, origin)?;
         response = client
             .post(format!("{origin}/api/auth/ws-ticket"))
             .bearer_auth(refreshed.access_token)
             .send()
-            .map_err(|e| format!("Hermes WebSocket ticket retry failed: {e}"))?;
+            .map_err(|e| format!("Hermes WebSocket ticket retry failed: {}", crate::error_chain(&e)))?;
     }
     if !response.status().is_success() {
         return Err(response_error("Hermes rejected WebSocket ticket", response));
@@ -256,7 +256,7 @@ pub fn password_sign_in(
     let authorization = client
         .get(authorize)
         .send()
-        .map_err(|e| format!("Could not start Hermes password sign-in: {e}"))?;
+        .map_err(|e| format!("Could not start Hermes password sign-in: {}", crate::error_chain(&e)))?;
     if !authorization.status().is_success() {
         return Err(response_error(
             "Hermes could not start secure sign-in",
@@ -271,7 +271,7 @@ pub fn password_sign_in(
             "password": password,
         }))
         .send()
-        .map_err(|e| format!("Could not submit Hermes sign-in: {e}"))?;
+        .map_err(|e| format!("Could not submit Hermes sign-in: {}", crate::error_chain(&e)))?;
     if !login.status().is_success() {
         return Err(response_error("Hermes sign-in failed", login));
     }
@@ -299,7 +299,7 @@ pub fn password_sign_in(
         .post(format!("{origin}/auth/native/token"))
         .json(&serde_json::json!({"code": code, "code_verifier": verifier}))
         .send()
-        .map_err(|e| format!("Could not finish Hermes sign-in: {e}"))?;
+        .map_err(|e| format!("Could not finish Hermes sign-in: {}", crate::error_chain(&e)))?;
     if !token_response.status().is_success() {
         return Err(response_error(
             "Hermes rejected secure sign-in",
@@ -309,7 +309,12 @@ pub fn password_sign_in(
     let tokens: Tokens = token_response
         .json()
         .map_err(|_| "Hermes returned an invalid token response.".to_string())?;
-    persist_tokens_without_endpoint(&app, &origin, &tokens)
+    persist_tokens_without_endpoint(&app, &origin, &tokens)?;
+    // Password pairing is the only offered path for a basic-auth gateway, and it
+    // must persist the endpoint natively exactly like the PKCE flow does: otherwise
+    // a device that loses its WebView localStorage silently falls back to the
+    // loopback default (127.0.0.1:9119) on the next launch.
+    save_endpoint(&app, &origin)
 }
 
 pub fn sign_in(app: AppHandle, origin: String) -> Result<(), String> {
@@ -368,7 +373,7 @@ pub fn sign_in(app: AppHandle, origin: String) -> Result<(), String> {
             .post(format!("{origin}/auth/native/token"))
             .json(&serde_json::json!({"code":code,"code_verifier":verifier}))
             .send()
-            .map_err(|e| format!("Could not finish Hermes sign-in: {e}"))?
+            .map_err(|e| format!("Could not finish Hermes sign-in: {}", crate::error_chain(&e)))?
             .error_for_status()
             .map_err(|e| format!("Hermes rejected secure sign-in: {e}"))?;
         let tokens: Tokens = response
