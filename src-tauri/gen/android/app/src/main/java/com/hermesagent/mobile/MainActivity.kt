@@ -53,8 +53,9 @@ class MainActivity : TauriActivity() {
   // P1d: the overlay used to span the full width at the TOP and grow with every
   // diagnostic line, its near-opaque background covering the sign-in banner and
   // the Continue/Connect button. Shrink it to a small bottom strip (max 3 lines,
-  // small font) and mark it FLAG_NOT_TOUCHABLE so it never intercepts a tap and
-  // never hides the main UI. The full error chain stays in logcat (HermesDiag).
+  // small font, semi-transparent) so it never hides the main UI; it stays a plain
+  // non-clickable/non-focusable TextView so it never intercepts a tap. The full
+  // error chain stays in logcat (HermesDiag).
   private fun installDiagnosticOverlay() {
     val tv = diagView ?: TextView(this).also {
       it.setBackgroundColor(Color.argb(140, 0, 0, 0))
@@ -68,13 +69,14 @@ class MainActivity : TauriActivity() {
       diagView = it
     }
     if (tv.parent != null) return
+    // The strip is a plain, non-clickable, non-focusable TextView: its onTouchEvent
+    // returns false for every gesture, so taps fall straight through to the WebView
+    // beneath it (the view-level equivalent of a not-touchable window flag).
     val lp = FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT,
       Gravity.BOTTOM
-    ).apply {
-      flags = flags or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-    }
+    )
     addContentView(tv, lp)
     if (!overlayHeaderLogged) {
       overlayHeaderLogged = true
