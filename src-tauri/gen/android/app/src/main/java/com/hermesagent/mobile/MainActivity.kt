@@ -97,11 +97,22 @@ class MainActivity : TauriActivity() {
         }
         diag("t=${tick}s url=${wv.url} progress=${wv.progress} h=${wv.contentHeight} shown=${wv.isShown}")
         if (wv.progress >= 100) {
-          val js = "JSON.stringify({body:(document.body?document.body.innerText:'').slice(0,120),root:(document.getElementById('root')||{children:[]}).children.length,tau:typeof window.__TAURI_INTERNALS__})"
+          val pageJs = "JSON.stringify({body:(document.body?document.body.innerText:'').slice(0,120),root:(document.getElementById('root')||{children:[]}).children.length,tau:typeof window.__TAURI_INTERNALS__})"
           // evaluateJavascript runs its callback off the main thread; hop back.
-          wv.evaluateJavascript(js) { result ->
+          wv.evaluateJavascript(pageJs) { result ->
             Handler(Looper.getMainLooper()).post { diag("page: $result") }
           }
+          // The JS diagnostics captured by index.html (window.onerror,
+          // unhandledrejection, console.error, failed script/module loads) live
+          // in window.__hermesDiag; print them so the exact JS error is visible.
+          val diagJs = "JSON.stringify((window.__hermesDiag||[]).slice(-12).map(function(s){return String(s).slice(0,220)}))"
+          wv.evaluateJavascript(diagJs) { result ->
+            Handler(Looper.getMainLooper()).post { diag("jsdiag: $result") }
+          }
+          // The bundle is a deferred classic script, so it (and its errors)
+          // runs after onPageFinished. Keep polling a few extra seconds to
+          // catch whatever it does.
+          if (tick < 12) handler.postDelayed(this, 1000)
           return
         }
         if (tick < 20) handler.postDelayed(this, 1000)

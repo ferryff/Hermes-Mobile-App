@@ -32,17 +32,57 @@
           }
           return true;
         }
+        // Native overlay reads this via evaluateJavascript and prints it, so the
+        // exact JS failure is visible on the phone even when this page's own
+        // paint() cannot run.
+        function diag(msg) {
+          try {
+            var arr = window.__hermesDiag = (window.__hermesDiag || []);
+            arr.push(msg);
+            if (arr.length > 40) arr.shift();
+          } catch (e) {}
+        }
+        diag('boot: diag script ran at ' + location.href);
+        window.onerror = function (message, source, lineno, colno, error) {
+          var m = (error && error.stack) ? error.stack : ((message || 'Unknown error') + ' @ ' + source + ':' + lineno + ':' + colno);
+          diag('window.onerror: ' + m);
+          if (rootIsBlank()) paint('Hermes Mobile hit an error before it could start.\n\n' + m);
+          return false;
+        };
+        // Resource load failures (script/module/link/img) fire an `error` event
+        // on the element that does not bubble; a capture-phase listener is the
+        // only way to see them from here.
         window.addEventListener('error', function (event) {
-          if (!rootIsBlank()) return;
-          var m = (event.error && event.error.stack) ? event.error.stack : (event.message || 'Unknown error');
-          paint('Hermes Mobile hit an error before it could start.\n\n' + m);
-        });
+          var t = event.target;
+          if (!t || t === window) return;
+          var url = '';
+          try { url = t.src || t.href || ''; } catch (e) {}
+          if (t.tagName === 'SCRIPT' || t.tagName === 'LINK' || t.tagName === 'IMG') {
+            diag('load failed: <' + t.tagName + '> ' + url);
+            if (rootIsBlank()) paint('Hermes Mobile failed to load an asset before it could start.\n\n' + t.tagName + ': ' + url);
+          }
+        }, true);
         window.addEventListener('unhandledrejection', function (event) {
-          if (!rootIsBlank()) return;
           var r = event.reason;
           var m = (r && r.stack) ? r.stack : String(r);
-          paint('Hermes Mobile hit an unhandled rejection before it could start.\n\n' + m);
+          diag('unhandledrejection: ' + m);
+          if (rootIsBlank()) paint('Hermes Mobile hit an unhandled rejection before it could start.\n\n' + m);
         });
+        (function () {
+          var orig = console.error;
+          console.error = function () {
+            var args = Array.prototype.slice.call(arguments);
+            var text = args.map(function (a) {
+              try {
+                if (a && a.stack) return a.stack;
+                if (typeof a === 'string') return a;
+                return JSON.stringify(a);
+              } catch (e) { return String(a); }
+            }).join(' ');
+            diag('console.error: ' + text);
+            orig.apply(console, args);
+          };
+        })();
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
