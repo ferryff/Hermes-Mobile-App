@@ -49,22 +49,32 @@ class MainActivity : TauriActivity() {
   // onCreate returns, and that call removes every existing content child. This
   // (re)adds the overlay whenever it is missing, so it stays on top of whatever
   // the native layer drew.
+  //
+  // P1d: the overlay used to span the full width at the TOP and grow with every
+  // diagnostic line, its near-opaque background covering the sign-in banner and
+  // the Continue/Connect button. Shrink it to a small bottom strip (max 3 lines,
+  // small font) and mark it FLAG_NOT_TOUCHABLE so it never intercepts a tap and
+  // never hides the main UI. The full error chain stays in logcat (HermesDiag).
   private fun installDiagnosticOverlay() {
     val tv = diagView ?: TextView(this).also {
-      it.setBackgroundColor(Color.argb(235, 0, 0, 0))
+      it.setBackgroundColor(Color.argb(140, 0, 0, 0))
       it.setTextColor(Color.WHITE)
-      it.textSize = 12f
-      it.setPadding(16, 28, 16, 12)
+      it.textSize = 10f
+      it.maxLines = 3
+      it.setPadding(12, 6, 12, 8)
       it.isClickable = false
       it.isFocusable = false
+      it.isFocusableInTouchMode = false
       diagView = it
     }
     if (tv.parent != null) return
     val lp = FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT,
-      Gravity.TOP
-    )
+      Gravity.BOTTOM
+    ).apply {
+      flags = flags or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    }
     addContentView(tv, lp)
     if (!overlayHeaderLogged) {
       overlayHeaderLogged = true
@@ -78,7 +88,8 @@ class MainActivity : TauriActivity() {
     // the evaluateJavascript callback, which is not.
     Handler(Looper.getMainLooper()).post {
       diagLines.append(line).append('\n')
-      diagView?.text = diagLines.toString()
+      // Keep the strip to the latest few lines so it never grows over the UI.
+      diagView?.text = diagLines.toString().trimEnd('\n').lines().takeLast(3).joinToString("\n")
     }
   }
 
