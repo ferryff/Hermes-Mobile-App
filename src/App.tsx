@@ -17,7 +17,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { flushSync } from 'react-dom'
 import { isTauriRuntime } from './tauri-runtime'
 import { buildAttachmentPrompt, attachmentSummary } from './attachment-routing'
-import { buildBotRows, resolveCanonicalSessionId } from './live-model'
+import { buildBotRows, profileDisplayName, resolveCanonicalSessionId } from './live-model'
 import { GatewayRpcError } from './gateway'
 import { createSession } from './hermes'
 import { groupKey, groupMembersFor, groupNamesOf, groupsFromProfiles, groupRoomId } from './groups'
@@ -277,14 +277,14 @@ export default function App() {
     profile,
     session: session ? {
       id: resolveCanonicalSessionId(session),
-      title: profile.display_name || titleize(profile.name),
+      title: profileDisplayName(profile) || titleize(profile.name),
       preview: session.preview || '',
       profile: profile.name,
       model: profile.model,
       last_active: session.last_active,
       unread: false,
     } satisfies LiveSession : null,
-  })).filter(row => `${row.profile.name} ${row.profile.display_name || ''} ${row.session?.preview || ''}`.toLowerCase().includes(query.toLowerCase())), [profiles, query])
+  })).filter(row => `${row.profile.name} ${profileDisplayName(row.profile) || ''} ${row.session?.preview || ''}`.toLowerCase().includes(query.toLowerCase())), [profiles, query])
 
   // Group chats are derived from each Bot's profile metadata, so the roster the app
   // already loads is the authoritative list — no extra RPC round trip, and no
@@ -463,7 +463,7 @@ export default function App() {
       if (cancelled) return
       const active: BotActivity[] = [{
         key: `${selected.profile}::${selected.id}`,
-        bot: botProfile?.display_name || titleize(selected.profile),
+        bot: profileDisplayName(botProfile) || titleize(selected.profile),
         profile: selected.profile,
         detail,
         stage,
@@ -683,7 +683,7 @@ export default function App() {
     <div className="roster-list-scroll" ref={rosterScrollRef} onTouchStart={rosterTouchStart} onTouchMove={rosterTouchMove} onTouchEnd={rosterTouchEnd}>
       {rosterPullActive && <div className="roster-pull-cue" style={{ height: `${rosterPullRefreshing ? 46 : rosterPullDistance}px` }}><RefreshCw size={15} className={rosterPullRefreshing ? 'pull-refresh-spinner' : ''}/><span>{rosterPullRefreshing ? 'Refreshing…' : rosterPullDistance >= 56 ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
       {error && <DisconnectedNotice message={error} endpoint={activeEndpoint} onConnect={connectFromBanner} onRetry={() => void refresh()}/>}
-      {loading && !profiles.length ? <Skeleton/> : tab === 'bots' ? <section className="bot-list">{rosterEntries.map((entry, index) => entry.kind === 'group' ? <button className="bot-row group-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} onClick={() => setOpenGroupName(entry.group.name)}><span className="group-glyph"><Users size={17}/></span><span className="bot-copy"><b>{entry.group.name}</b><small>{entry.group.members.length} bots · {entry.group.members.map(name => titleize(name)).join(', ')}</small></span><span className="meta">{entry.lastActive ? ago(entry.lastActive) : ''}</span></button> : <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} disabled={!entry.session} onClick={() => entry.session && void openSession(entry.session)}><BotAvatar profile={entry.profile} fallbackName={entry.profile.name}/><span className="bot-copy"><b>{entry.profile.display_name || titleize(entry.profile.name)}</b><small>{entry.session?.preview || entry.profile.description || 'No messages yet'} </small></span><span className="meta">{ago(entry.session?.last_active)}{entry.session && <i className={entry.session.unread ? 'unread' : ''}/>}</span></button>)}</section> : <section className="bot-list">{visibleSessions.map((session, index) => <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={`${session.profile}:${session.id}`} onClick={() => void openSession(session)}><BotAvatar profile={profiles.find(profile => profile.name === session.profile)} fallbackName={session.profile} variant="session"/><span className="bot-copy"><b>{session.title || 'Untitled session'}</b><small>{titleize(session.profile)} · {session.preview}</small></span><span className="meta">{ago(session.last_active)}</span></button>)}</section>}
+      {loading && !profiles.length ? <Skeleton/> : tab === 'bots' ? <section className="bot-list">{rosterEntries.map((entry, index) => entry.kind === 'group' ? <button className="bot-row group-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} onClick={() => setOpenGroupName(entry.group.name)}><span className="group-glyph"><Users size={17}/></span><span className="bot-copy"><b>{entry.group.name}</b><small>{entry.group.members.length} bots · {entry.group.members.map(name => titleize(name)).join(', ')}</small></span><span className="meta">{entry.lastActive ? ago(entry.lastActive) : ''}</span></button> : <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={entry.key} disabled={!entry.session} onClick={() => entry.session && void openSession(entry.session)}><BotAvatar profile={entry.profile} fallbackName={entry.profile.name}/><span className="bot-copy"><b>{profileDisplayName(entry.profile) || titleize(entry.profile.name)}</b><small>{entry.session?.preview || entry.profile.description || 'No messages yet'} </small></span><span className="meta">{ago(entry.session?.last_active)}{entry.session && <i className={entry.session.unread ? 'unread' : ''}/>}</span></button>)}</section> : <section className="bot-list">{visibleSessions.map((session, index) => <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={`${session.profile}:${session.id}`} onClick={() => void openSession(session)}><BotAvatar profile={profiles.find(profile => profile.name === session.profile)} fallbackName={session.profile} variant="session"/><span className="bot-copy"><b>{session.title || 'Untitled session'}</b><small>{profileDisplayName(profiles.find(profile => profile.name === session.profile)) || titleize(session.profile)} · {session.preview}</small></span><span className="meta">{ago(session.last_active)}</span></button>)}</section>}
     </div>
     <footer className="roster-actions">{tab === 'bots' ? <><button className="secondary" onClick={() => { setGroupError(''); setNewGroupOpen(true) }}><Users size={16}/> New group</button><span className="new-bot-wrap">{newBotMenuOpen && <div className="new-bot-menu"><button onClick={() => { setNewBotMenuOpen(false); setNewChatOpen(true) }}><MessageSquare size={15}/> New Chat</button><button onClick={() => { setNewBotMenuOpen(false); setCreateOpen(true) }}><Plus size={15}/> New Bot</button></div>}<button className="primary" onClick={() => setNewBotMenuOpen(value => !value)} aria-haspopup="menu" aria-expanded={newBotMenuOpen}><Plus size={16}/> New Bot</button></span></> : <button className="primary wide" onClick={() => setTab('bots')}>Back to Bots</button>}</footer>
   </main>
@@ -755,7 +755,7 @@ export default function App() {
       <div><h2>New Chat</h2><p>Start a fresh conversation with a Bot you already have</p></div>
     </header>
     {newChatError && <Notice message={newChatError} retry={() => setNewChatError('')}/>}
-    <section className="bot-list">{profiles.map((profile, index) => <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={profile.name} disabled={newChatBusy} onClick={() => void startNewChat(profile.name)}><BotAvatar profile={profile} fallbackName={profile.name}/><span className="bot-copy"><b>{profile.display_name || titleize(profile.name)}</b><small>{profile.description || 'Start a new chat'}</small></span><span className="meta">{newChatBusy ? '…' : ''}</span></button>)}</section>
+    <section className="bot-list">{profiles.map((profile, index) => <button className="bot-row enter" style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={profile.name} disabled={newChatBusy} onClick={() => void startNewChat(profile.name)}><BotAvatar profile={profile} fallbackName={profile.name}/><span className="bot-copy"><b>{profileDisplayName(profile) || titleize(profile.name)}</b><small>{profile.description || 'Start a new chat'}</small></span><span className="meta">{newChatBusy ? '…' : ''}</span></button>)}</section>
   </main>
 
   const newGroupView = <NewGroupSheet profiles={profiles} busy={groupBusy} error={groupError} onClose={() => { setNewGroupOpen(false); setGroupError('') }} onCreate={(name, members) => void createBotGroup(name, members)}/>
@@ -772,7 +772,7 @@ export default function App() {
   if (!wide) return screen
 
   const activeProfile = selected ? profiles.find(profile => profile.name === selected.profile) : undefined
-  const activeBotName = activeProfile?.display_name || (selected?.title && selected.title !== 'Bot Chat' ? selected.title : selected ? titleize(selected.profile) : '')
+  const activeBotName = profileDisplayName(activeProfile) || (selected?.title && selected.title !== 'Bot Chat' ? selected.title : selected ? titleize(selected.profile) : '')
 
   // A divider both drags and toggles. Dragging past a few pixels resizes the column to
   // wherever the finger/pointer ends; releasing without dragging toggles it, so the old
@@ -823,7 +823,7 @@ export default function App() {
         </span>
       </header>
       {searching && <div className="wide-rail-search"><Search size={15}/><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search bots…"/><button onClick={() => { setQuery(''); setSearching(false) }} aria-label="Clear search"><X size={15}/></button></div>}
-      <section className="bot-list wide-rail-list">{rows.map(({ profile, session }, index) => <button className={`bot-row${session && session.id === selected?.id ? ' selected' : ''}`} style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={profile.name} disabled={!session} onClick={() => session && void openSession(session)}><BotAvatar profile={profile} fallbackName={profile.name}/><span className="bot-copy"><b>{profile.display_name || titleize(profile.name)}</b><small>{session?.preview || profile.description || 'No messages yet'}</small></span><span className="meta">{ago(session?.last_active)}{session && <i className={session.unread ? 'unread' : ''}/>}</span></button>)}</section>
+      <section className="bot-list wide-rail-list">{rows.map(({ profile, session }, index) => <button className={`bot-row${session && session.id === selected?.id ? ' selected' : ''}`} style={{ animationDelay: `${Math.min(index, 8) * 28}ms` }} key={profile.name} disabled={!session} onClick={() => session && void openSession(session)}><BotAvatar profile={profile} fallbackName={profile.name}/><span className="bot-copy"><b>{profileDisplayName(profile) || titleize(profile.name)}</b><small>{session?.preview || profile.description || 'No messages yet'}</small></span><span className="meta">{ago(session?.last_active)}{session && <i className={session.unread ? 'unread' : ''}/>}</span></button>)}</section>
     </aside>
 
     <button className="wide-divider" onPointerDown={event => dragColumn('rail', event)} aria-label="Drag to resize the Bots column, or click to toggle it" title="Drag to resize · click to toggle"/>

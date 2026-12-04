@@ -6,6 +6,7 @@ import { BotAvatar } from './BotAvatar'
 import { CapabilityManager } from './CapabilityManager'
 import { useEdgeSwipeBack } from '../edge-swipe'
 import { formatModelName } from '../model-label'
+import { profileDisplayName } from '../live-model'
 
 type Props = { profile?: LiveProfile; session: LiveSession; onClose: () => void; onUpdated: () => void }
 const titleize = (value: string) => value.split(/[-_]+/).filter(Boolean).map(part => part[0].toUpperCase() + part.slice(1)).join(' ')
@@ -24,7 +25,7 @@ export function BotProfileSheet({ profile, session, onClose, onUpdated }: Props)
   const [savingSoul, setSavingSoul] = useState(false)
   const [savingAbout, setSavingAbout] = useState(false)
   const [error, setError] = useState('')
-  const botName = profile?.display_name || titleize(session.profile)
+  const botName = profileDisplayName(profile) || titleize(session.profile)
   const configuredModel = details?.model?.default || profile?.model || 'Hermes default'
   const configuredProvider = details?.model?.provider || profile?.provider || ''
   const activeModel = session.model || configuredModel

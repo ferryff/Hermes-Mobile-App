@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildBotRows, resolveCanonicalSessionId } from './live-model'
+import { buildBotRows, profileDisplayName, resolveCanonicalSessionId } from './live-model'
 
 describe('live Hermes Bot roster', () => {
   it('uses each profile canonical Bot Chat, never its newest unrelated session', () => {
@@ -14,6 +14,29 @@ describe('live Hermes Bot roster', () => {
 
   it('uses the resolved persisted lineage tip for compressed canonical chat navigation', () => {
     expect(resolveCanonicalSessionId({ id: 'stored-bot-chat', resolved_id: 'lineage-tip-42' })).toBe('lineage-tip-42')
+  })
+
+  describe('profileDisplayName', () => {
+    it('shows "Pokedex" for the default profile even without a gateway display_name', () => {
+      expect(profileDisplayName({ name: 'default' })).toBe('Pokedex')
+    })
+
+    it('prefers the client-side override over a gateway display_name for "default"', () => {
+      expect(profileDisplayName({ name: 'default', display_name: 'Default' })).toBe('Pokedex')
+    })
+
+    it('keeps a gateway display_name for any other profile', () => {
+      expect(profileDisplayName({ name: 'gaetan', display_name: 'Gaetan' })).toBe('Gaetan')
+    })
+
+    it('returns null when a non-default profile has no display_name, so callers can titleize', () => {
+      expect(profileDisplayName({ name: 'gaetan' })).toBeNull()
+    })
+
+    it('returns null for a missing profile', () => {
+      expect(profileDisplayName(null)).toBeNull()
+      expect(profileDisplayName(undefined)).toBeNull()
+    })
   })
 
   // The wide layout auto-opens rows[0] when the window widens on the Bots list, so

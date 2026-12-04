@@ -6,9 +6,10 @@ import { ensurePermissionWithDeadline, notificationPlatform, notificationsAvaila
 import { requestNotificationResync } from '../notification-bus'
 import { useEdgeSwipeBack } from '../edge-swipe'
 import type { LiveProfile } from '../hermes'
+import { profileDisplayName } from '../live-model'
 
 const titleize = (value: string) => value.split(/[-_]+/).filter(Boolean).map(part => part[0].toUpperCase() + part.slice(1)).join(' ')
-const label = (profile: LiveProfile) => profile.display_name || titleize(profile.name)
+const label = (profile: LiveProfile) => profileDisplayName(profile) || titleize(profile.name)
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const formatHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`
 

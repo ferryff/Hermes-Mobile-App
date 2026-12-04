@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Check, Plus, Search, Users, X } from 'lucide-react'
 
 import type { RosterProfile } from '../live-model'
+import { profileDisplayName } from '../live-model'
 import { checkGroupSize, MAX_GROUP_MEMBERS, suggestGroupName } from '../groups'
 import { BotAvatar } from './BotAvatar'
 
@@ -32,7 +33,7 @@ export function NewGroupSheet({ profiles, busy = false, error = '', onClose, onC
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return profiles
-    return profiles.filter(profile => `${profile.name} ${profile.display_name || ''}`.toLowerCase().includes(needle))
+    return profiles.filter(profile => `${profile.name} ${profileDisplayName(profile) || ''}`.toLowerCase().includes(needle))
   }, [profiles, query])
 
   const toggle = (profileName: string) => {
@@ -56,7 +57,7 @@ export function NewGroupSheet({ profiles, busy = false, error = '', onClose, onC
       {chosen.length > 0 && <div className="new-group-chips">
         {chosen.map(profile => <span className="new-group-chip" key={profile.name}>
           <BotAvatar profile={profile} fallbackName={profile.name} variant="header"/>
-          {profile.display_name || profile.name}
+          {profileDisplayName(profile) || profile.name}
           <button onClick={() => toggle(profile.name)} aria-label={`Remove ${profile.name}`}><X size={12}/></button>
         </span>)}
       </div>}
@@ -67,7 +68,7 @@ export function NewGroupSheet({ profiles, busy = false, error = '', onClose, onC
         {visible.length === 0 && <p className="management-empty">No Bots match “{query}”.</p>}
         {visible.map(profile => {
           const on = selected.includes(profile.name)
-          const label = profile.display_name || profile.name
+          const label = profileDisplayName(profile) || profile.name
           return <button
             key={profile.name}
             role="option"

@@ -6,6 +6,7 @@ import { BotAvatar } from './BotAvatar'
 import { CapabilityRow } from './CapabilityRow'
 import { useEdgeSwipeBack } from '../edge-swipe'
 import { filterCapabilities, useBotCapabilities } from '../use-capabilities'
+import { profileDisplayName } from '../live-model'
 
 type Props = { profile?: LiveProfile; session: LiveSession; onBack: () => void; onUpdated: () => void }
 const titleize = (value: string) => value.split(/[-_]+/).filter(Boolean).map(part => part[0].toUpperCase() + part.slice(1)).join(' ')
@@ -17,7 +18,7 @@ export function CapabilityManager({ profile, session, onBack, onUpdated }: Props
   const [query, setQuery] = useState('')
   const [hubResults, setHubResults] = useState<SkillSearchResult[] | null>(null)
   const [installing, setInstalling] = useState('')
-  const botName = profile?.display_name || titleize(session.profile)
+  const botName = profileDisplayName(profile) || titleize(session.profile)
 
   const visibleSkills = useMemo(() => filterCapabilities(caps.skills, query), [caps.skills, query])
   const visibleToolsets = useMemo(() => filterCapabilities(caps.toolsets, query), [caps.toolsets, query])

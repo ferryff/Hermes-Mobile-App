@@ -11,6 +11,7 @@ import { formatResponseStats } from '../message-stats'
 import { useEdgeSwipeBack } from '../edge-swipe'
 import { modelLabel as formatModelLabel } from '../model-label'
 import { buildTranscript, type ActivityStep } from '../activity-group'
+import { profileDisplayName } from '../live-model'
 import { ActivityBubble } from './ActivityBubble'
 import { ClarifyCard } from './ClarifyCard'
 import { Composer, type ComposerDropFilesRef, type ComposerEditRequest } from './Composer'
@@ -66,7 +67,7 @@ export function ChatView({ session, wide = false, conversationLoading, messages,
   const [modelLabel, setModelLabel] = useState(session.model || '')
   const dropFilesRef: ComposerDropFilesRef = useRef<((files: File[]) => void) | null>(null)
   const botProfile = profiles.find(profile => profile.name === session.profile)
-  const botName = botProfile?.display_name || (session.title && session.title !== 'Bot Chat' ? session.title : titleize(session.profile))
+  const botName = profileDisplayName(botProfile) || (session.title && session.title !== 'Bot Chat' ? session.title : titleize(session.profile))
 
   const visibleError = error || controlError
   const activeAssistantText = settledAssistant?.content || streaming
